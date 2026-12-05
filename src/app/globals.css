@@ -253,6 +253,18 @@
     box-shadow: 0 1px 0 hsl(var(--foreground) / 0.04);
   }
 
+  /* Opção recomendada pela ajuda do gerador: pulsa por fora, sem mudar o tamanho nem apagar o texto. */
+  .halo {
+    animation: halo 1.8s ease-out infinite;
+  }
+  @keyframes halo {
+    0% { box-shadow: 0 0 0 0 hsl(var(--rose) / 0.5); }
+    70%, 100% { box-shadow: 0 0 0 7px hsl(var(--rose) / 0); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .halo { animation: none; }
+  }
+
   .chip {
     @apply inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-[13px] font-medium text-foreground/70 transition-all;
   }

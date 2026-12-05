@@ -20,6 +20,7 @@ import * as pedidos from "@/app/api/pedidos/route";
 import * as perfil from "@/app/api/perfil/route";
 import * as progresso from "@/app/api/progresso/route";
 import * as resultados from "@/app/api/resultados/route";
+import * as ajudaDoRoteiro from "@/app/api/roteiro/ajuda/route";
 import * as roteiros from "@/app/api/roteiros-salvos/route";
 import * as senha from "@/app/api/senha/route";
 import * as videos from "@/app/api/videos/route";
@@ -45,6 +46,28 @@ beforeEach(() => {
 });
 
 describe("cada conta só vê e mexe no que é dela", () => {
+  it("ajuda do roteiro: conta o uso da conta do token, nunca a do corpo, e para no limite sem chamar a IA", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", "k");
+    vi.stubEnv("OPENROUTER_MODEL", "m");
+    const ia = vi.fn().mockResolvedValue(Response.json({ choices: [{ message: { content: '{"produto":{"vago":true}}' } }] }));
+    vi.stubGlobal("fetch", ia);
+    responderCom([["into public.ajuda_dia", [{ usos: 1 }]]]);
+    const ok = await ajudaDoRoteiro.POST(req("/api/roteiro/ajuda", "POST", { produto: "legging", user_id: OUTRA, dia: "2020-01-01" }));
+    expect(ok.status).toBe(200);
+    const [uso] = naTabela("ajuda_dia");
+    expect(uso.valores[0]).toBe("u1");
+    expect(uso.valores).not.toContain("2020-01-01");
+    expect(uso.valores).toContain(30);
+
+    // Sem linha de volta = as 30 do dia acabaram: 429 e nenhuma chamada à IA.
+    reiniciarDb();
+    ia.mockClear();
+    const barrada = await ajudaDoRoteiro.POST(req("/api/roteiro/ajuda", "POST", { produto: "legging" }));
+    expect(barrada.status).toBe(429);
+    expect(ia).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
   it("progresso: lê só o da aluna", async () => {
     responderCom([
       ["from public.chapter_progress", [{ chapter_slug: "a" }]],

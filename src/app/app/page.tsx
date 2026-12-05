@@ -68,7 +68,8 @@ const Compositor = () => {
     event?.preventDefault();
     const nome = produto.trim();
     if (nome.length < 2) return;
-    const params = new URLSearchParams({ produto: nome, formato, gerar: "1" });
+    // Só preenche o gerador: ela completa os passos 2 a 4 (com a ajuda da IA) antes de gerar.
+    const params = new URLSearchParams({ produto: nome, formato });
     router.push(`/app/roteiros?${params.toString()}`);
   };
 

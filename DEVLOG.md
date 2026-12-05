@@ -4,6 +4,50 @@ Diário de desenvolvimento do Shop Studio: o que foi feito, em que ordem e **por
 
 ---
 
+## 2026-12-05: Ajuda da IA para preencher o gerador de roteiros
+
+**Pedido:** reclamação de alunas: roteiros vagos ("às vezes só falam o nome do produto") e "só de colocar o que tô vendendo ele já tá gerando sozinho e gastando os créditos", sem passar pelos passos 2, 3 e 4. A dona pediu IA dentro do formulário: a aluna escreve à vontade; quando está vago, aparece um alerta e opções para completar; a melhor opção pisca, com o porquê.
+
+**Causa do "gera sozinho":** dois caminhos geravam só com o produto. O "Criar roteiro" do Studio mandava `gerar=1` (decisão do Redesign 2.0, 2026-11-09), e o Enter no campo do produto enviava o formulário.
+
+**Experimento antes (OpenRouter, juiz cego Sonnet 5.5, 100 roteiros do DeepSeek):**
+- Média de 1 a 5: atual 2,69; com raciocínio 2,93; prompt mais específico 2,92; classificador escondido antes da geração 2,82; prompt + raciocínio 3,02.
+- Os defeitos eram de prompt, não de modelo: gancho de unboxing fora do Unboxing (40%), "Amiga, é sério que você ainda…" em 60% dos ganchos, "banho premium" fora de contexto e CTAs no mesmo molde.
+- Gemini 3.8 Flash e DeepSeek Pro custaram ~60× mais, sem ganho visível. Kimi, GLM e Qwen gastaram os tokens raciocinando e não chegaram ao JSON.
+- O experimento esgotou quase todo o saldo da conta (US$ 10, a mesma da produção) e parou em 402. **Conferir o saldo antes de testar.**
+- Conclusão: o problema maior era o pedido chegar pobre. O classificador escondido não ajudou; mostrado à aluna para ela confirmar, a análise vira informação verdadeira.
+
+**Como ficou:**
+- `POST /api/roteiro/ajuda` (`autorizar()`): uma chamada ao DeepSeek, sem raciocínio, devolve para produto, público e benefício `{ vago, alerta, opcoes[{ texto, caracteristica }], recomendada, porque }`, e o formato recomendado com o porquê. Os campos são cortados em 200 caracteres.
+- **Não gasta crédito.** Limite de **30 análises por aluna por dia** (`LIMITE_AJUDA_DIA`, `diaSP` em `src/lib/limite.ts`), na tabela `ajuda_dia`, reservado antes da IA numa consulta só, como os créditos. Acabou: "A ajuda da IA acabou por hoje…", e o gerador segue normal. Análise que falha não é devolvida.
+- **Tela (`script-generator.tsx`):** a análise roda 0,8 s depois de ela parar de digitar (o formato não entra, então trocar de formato não chama a IA). Embaixo de cada campo: alerta, opções que **completam** o texto dela (se a opção já contém o que ela escreveu, troca) e a recomendada com halo (`.halo` no `globals.css`, desligado com `prefers-reduced-motion`) e "Por quê". A opção que afirma algo do produto leva "só se for verdade no seu". A dica do campo some na hora em que ela mexe nele (a análise guarda o texto que viu). Criar com campo vago pergunta antes ("Completar" / "Criar assim mesmo"). Enter num campo de uma linha não cria o roteiro.
+- **Studio:** o "Criar roteiro" só abre o gerador com o produto preenchido, sem `gerar=1`. Muda a decisão de 2026-11-09, a pedido da dona.
+
+**Medido:** ~US$ 0,0001 por análise (~600 tokens de entrada, 170 a 450 de saída), ~5 análises por roteiro preenchido, 1,3 a 3,8 s. Teto por conta: ~US$ 0,01 por dia.
+
+**Verificado:**
+- Testes e lint. Os 3 testes de e-mail/Applyfy seguem falhando, como na `main`.
+- No navegador (Playwright, 1366 px e iPhone 13; contas de teste apagadas):
+  - o Studio não gera;
+  - o alerta e as opções aparecem;
+  - a opção tocada some em ~55 ms;
+  - a confirmação abre com campo vago;
+  - nenhum crédito foi gasto;
+  - com o limite cheio, 429 e aviso na tela;
+  - sem rolagem lateral.
+- **Tentando burlar o limite**, por fora da tela, nada passou:
+  - API direto: parou no limite;
+  - 40 pedidos ao mesmo tempo perto do limite: passaram só os que cabiam;
+  - `user_id`, `dia` e `usos` no corpo: ignorados;
+  - texto de 100 mil caracteres: cortado, custo igual;
+  - PATCH e DELETE na tabela pela chave pública: recusados (Data API desligada);
+  - sem token: 401.
+- **Não conferido:** o teclado do celular de verdade pode cobrir as opções embaixo do campo.
+
+**Produção:** a migration `20261205000000_ajuda_dia` vai **antes** do deploy (sem a tabela, a ajuda responde 500; o gerador funciona igual).
+
+---
+
 ## 2026-11-15: Os limites novos só valem a partir da meia-noite
 
 **Pedido:** a mudança dos créditos não deve valer na hora do deploy, e sim a partir da meia-noite (era domingo, 15/11, 23h11).
