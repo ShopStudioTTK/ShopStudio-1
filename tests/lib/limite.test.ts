@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AVISO_COM_RESTANTES,
+  diaSP,
   inicioDoDiaSP,
   limiteSemanal,
   mensagemDeCreditos,
@@ -16,6 +17,13 @@ describe("inicioDoDiaSP", () => {
   });
   it("às 01:00 UTC ainda é o dia anterior em Brasília", () => {
     expect(inicioDoDiaSP(new Date("2026-11-05T01:00:00Z")).toISOString()).toBe("2026-11-04T03:00:00.000Z");
+  });
+});
+
+describe("diaSP", () => {
+  it("vira o dia à 0h de Brasília, não à 0h UTC", () => {
+    expect(diaSP(new Date("2026-12-05T02:59:00Z"))).toBe("2026-12-04");
+    expect(diaSP(new Date("2026-12-05T03:00:00Z"))).toBe("2026-12-05");
   });
 });
 

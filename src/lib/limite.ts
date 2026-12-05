@@ -38,6 +38,12 @@ export const limiteSemanal = (contaCriadaEm: string | undefined, agora: Date = n
 export const AVISO_COM_RESTANTES: Record<TipoDeCredito, number> = { assistente: 4, roteiro: 2 };
 
 /** A semana (domingo em que começou, à 0h de Brasília) como `AAAA-MM-DD`. */
+/** Análises da ajuda do gerador por aluna por dia (tabela ajuda_dia). */
+export const LIMITE_AJUDA_DIA = 30;
+
+/** A data de hoje em Brasília (AAAA-MM-DD). */
+export const diaSP = (agora: Date = new Date()): string => new Date(agora.getTime() - OFFSET_MS).toISOString().slice(0, 10);
+
 export const semanaSP = (agora: Date = new Date()): string => {
   const local = new Date(agora.getTime() - OFFSET_MS);
   local.setUTCDate(local.getUTCDate() - local.getUTCDay());

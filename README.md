@@ -199,6 +199,9 @@ A tela de Roteiros abre nos **ganchos** (a aba "Criar roteiro" vem depois, em `?
 Toda aluna dá nota de 1 a 5 a qualquer gancho (`POST /api/ganchos/nota`; dar de novo troca a nota), e cada cartão mostra a média e quantas notas tem. Quem está em `admins` vê o lápis (muda o texto e o tipo) e a lixeira (pede confirmação) em todos os ganchos, do banco e da comunidade; `PATCH` e `DELETE` passam por `admin()`, e a aluna recebe 403. Apagar leva as notas junto.
 
 ### Gerador de roteiros (`/api/roteiro`)
+
+**Ajuda da IA para preencher (`/api/roteiro/ajuda`):** a aluna escreve à vontade. Uns instantes depois de ela parar de digitar, a IA olha o produto, o público e o benefício: se algo está vago ("legging", "mulheres", "é boa"), aparece um alerta curto e opções que **completam** o que ela escreveu, com a melhor pulsando e o porquê; o formato mais indicado também pulsa. Opções que afirmam algo do produto vêm marcadas "só se for verdade no seu". Criar o roteiro com campo vago pergunta antes ("Completar" ou "Criar assim mesmo"), e Enter num campo não cria. A ajuda **não gasta crédito**: são até 30 análises por aluna por dia (tabela `ajuda_dia`), contadas no servidor; depois disso a ajuda pausa até o dia seguinte e o gerador continua normal. Custa ~US$ 0,0001 por análise. O "Criar roteiro" do Studio só abre o gerador com o produto preenchido.
+
 Usa o método 5×5 do capítulo 10, a persona e o dossiê (como referência de estilo). Devolve JSON com ganchos, problemas, soluções, CTAs, roteiro, hashtags, formato e o **gatilho** do gancho escolhido (um dos slugs de `gatilhos`). **Voz da Ana** (desde 2026-11-11):
 - **Marcas de fala obrigatórias:** pelo menos 2 vocativos ("amiga", "miga", "gente", "menina"), as expressões dela ("porque assim…", "né?", "juro"), de 2 a 4 palavras em CAIXA ALTA, 1 ou 2 palavras esticadas ("suuuper"), português falado e instrução de cena entre colchetes ("[mostrar de perto]").
 - **Frases proibidas:** "produto incrível", "não perca", "confira" e parecidas.
@@ -283,6 +286,7 @@ Migrations em `supabase/migrations/`:
 | `ganchos` | banco de ganchos e os da comunidade (`comunidade = true`). O `user_id` de quem registrou só serve ao limite diário e nunca sai nas rotas | servidor (`/api/ganchos`: aluna cria, admin edita e apaga) |
 | `gancho_notas` | nota de 1 a 5 de cada aluna em cada gancho | servidor (`/api/ganchos/nota`) |
 | `ai_perguntas` | perguntas ao assistente e roteiros gerados, tokens e custo | servidor (`/api/assistente`, `/api/roteiro`) |
+| `ajuda_dia` | análises da ajuda do gerador por aluna por dia (`dia` de Brasília), para o limite de 30 | servidor (`/api/roteiro/ajuda`) |
 | `creditos_semana` | pedidos gastos por aluna em cada semana e tipo (`rota` = assistente ou roteiro; `semana` = o domingo em que ela começou) | servidor (`reservarChamada`) |
 | `notificacoes` | avisos da admin (título, descrição, link opcional com texto, `aparece_em`) | servidor (`/api/notificacoes`, só admin) |
 | `notificacoes_vistas` | quais notificações cada aluna já fechou | servidor (`/api/notificacoes`, `PATCH`) |

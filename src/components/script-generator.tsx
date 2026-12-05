@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, Loader2, Plus, RefreshCw, Sparkles, Tag, Trash2, Wand2 } from "lucide-react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlertCircle, Check, Copy, Loader2, Plus, RefreshCw, Sparkles, Tag, Trash2, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -292,6 +292,83 @@ export const PreviaDoRoteiro = ({ titulo, result, formato }: { titulo: string; r
   </>
 );
 
+// ---- Ajuda da IA para preencher o pedido (POST /api/roteiro/ajuda) ----
+type OpcaoDaAjuda = { texto: string; caracteristica?: boolean };
+type AnaliseDoCampo = { vago?: boolean; alerta?: string; opcoes?: OpcaoDaAjuda[]; recomendada?: number; porque?: string };
+type CamposDaAjuda = { produto: string; publico: string; beneficio: string };
+type Ajuda = {
+  /** O texto que a IA analisou: se o campo mudou, a dica dele some na hora. */
+  para: CamposDaAjuda;
+  produto?: AnaliseDoCampo;
+  publico?: AnaliseDoCampo;
+  beneficio?: AnaliseDoCampo;
+  formato?: { recomendado?: string; porque?: string };
+};
+
+/** O que a aluna escreveu, só depois de ela parar de digitar por 0,8 s. */
+function useParado<T>(valor: T, ms = 800): T {
+  const [parado, setParado] = useState(valor);
+  const chave = JSON.stringify(valor);
+  useEffect(() => {
+    const t = setTimeout(() => setParado(JSON.parse(chave) as T), ms);
+    return () => clearTimeout(t);
+  }, [chave, ms]);
+  return parado;
+}
+
+/** Alerta + opções que completam o que ela escreveu; a recomendada pisca, com o porquê. */
+const DicaDoCampo = ({ analise, onEscolher }: { analise?: AnaliseDoCampo; onEscolher: (texto: string) => void }) => {
+  const opcoes = analise?.opcoes ?? [];
+  if (!analise || (!analise.vago && !opcoes.length)) return null;
+  const rec = analise.recomendada ?? -1;
+  return (
+    <div className="mt-2 space-y-1.5">
+      {analise.vago && analise.alerta ? (
+        <p className="flex items-start gap-1.5 text-[12.5px] font-medium leading-snug text-rose">
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          {analise.alerta}
+        </p>
+      ) : null}
+      {opcoes.length ? (
+        <div className="flex flex-wrap gap-1.5">
+          {opcoes.map((o, i) => (
+            <button
+              key={`${o.texto}-${i}`}
+              type="button"
+              onClick={() => onEscolher(o.texto)}
+              title={o.caracteristica ? "Só escolha se for verdade no seu produto" : undefined}
+              className={cn(
+                "chip px-3 py-1 text-left text-[12px] text-foreground",
+                // com o aviso, o texto fica em cima e o aviso embaixo (não divide a opção em duas colunas)
+                o.caracteristica && "flex-col items-start gap-0 rounded-2xl",
+                i === rec && "halo border-rose bg-rose-soft/60",
+              )}
+            >
+              <span>
+                {i === rec ? "✨ " : "+ "}
+                {o.texto}
+              </span>
+              {o.caracteristica ? <span className="text-[10.5px] text-foreground/60">só se for verdade no seu</span> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {rec >= 0 && analise.porque ? (
+        <p className="text-[12px] leading-snug text-foreground/80">
+          <span className="font-semibold text-foreground">Por quê:</span> {analise.porque}
+        </p>
+      ) : null}
+    </div>
+  );
+};
+
+/** Junta a opção ao que ela já escreveu, sem apagar; se a opção já contém o texto dela, troca. */
+const juntar = (atual: string, extra: string, sep: string) => {
+  const a = atual.trim();
+  if (!a || extra.toLowerCase().includes(a.toLowerCase())) return extra;
+  return `${a}${sep}${extra}`;
+};
+
 /** Pedido guardado para o F5: o id e o que ela preencheu (o formulário volta igual). */
 type PedidoDeRoteiro = { id: string; produto: string; publico: string; beneficio: string; preco: string; formato: string };
 
@@ -424,18 +501,49 @@ export const ScriptGenerator = ({ inicial, gerarAoAbrir = false, onGerou }: Prop
 
   const podeGerar = produto.trim().length >= 2 && !escrevendo && !creditos.esgotado;
 
+  // A análise roda quando ela para de digitar; o mesmo pedido não chama de novo (cache).
+  // O formato não entra: trocar de formato não chama a IA de novo.
+  const campos: CamposDaAjuda = { produto: produto.trim(), publico: publico.trim(), beneficio: beneficio.trim() };
+  const paraAjuda = useParado(campos);
+  const ajudaQuery = useQuery({
+    queryKey: ["ajuda-roteiro", paraAjuda],
+    queryFn: async (): Promise<Ajuda> => ({ ...(await api<Omit<Ajuda, "para">>("/api/roteiro/ajuda", { method: "POST", body: paraAjuda })), para: paraAjuda }),
+    enabled: paraAjuda.produto.length >= 2 && !ehMusica,
+    staleTime: Infinity,
+    retry: false,
+    // Enquanto ela digita, continua mostrando a última análise.
+    placeholderData: keepPreviousData,
+  });
+  const ajuda = ajudaQuery.data;
+  // Escolheu uma opção ou mexeu no campo: a dica velha dele some na hora, sem esperar a IA.
+  const dica = (c: keyof CamposDaAjuda) => (ajuda && ajuda.para[c] === campos[c] ? ajuda[c] : undefined);
+  const camposVagos = ehMusica ? [] : (["produto", "publico", "beneficio"] as const).filter((c) => dica(c)?.vago);
+  const [confirmarVago, setConfirmarVago] = useState(false);
+  const formatoRecomendado = ehMusica ? undefined : ajuda?.formato?.recomendado;
+
   return (
     <div className="space-y-8">
       <section className="ring-gradient rounded-[30px] bg-card p-5 shadow-editorial sm:p-7">
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            if (podeGerar) generate.mutate();
+            if (!podeGerar) return;
+            if (camposVagos.length) setConfirmarVago(true);
+            else generate.mutate();
+          }}
+          // Enter num campo de uma linha não cria o roteiro: só o botão cria.
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && (event.target as HTMLElement).tagName === "INPUT") event.preventDefault();
           }}
         >
           <Label htmlFor="produto" className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
             <span className="bg-gradient-pop flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold text-primary-foreground">1</span>
             Qual produto você vai vender?
+            {ajudaQuery.isFetching ? (
+              <span className="ml-1 flex items-center gap-1 text-[11.5px] font-normal text-muted-foreground">
+                <Loader2 className="h-3 w-3 animate-spin" /> analisando…
+              </span>
+            ) : null}
           </Label>
           <Input
             id="produto"
@@ -445,6 +553,8 @@ export const ScriptGenerator = ({ inicial, gerarAoAbrir = false, onGerou }: Prop
             autoComplete="off"
             className="mt-2.5 h-14 rounded-2xl border-border bg-secondary/50 px-4 text-[16px] font-medium focus-visible:bg-card md:text-[16px]"
           />
+          {ehMusica ? null : <DicaDoCampo analise={dica("produto")} onEscolher={(t) => setProduto((p) => juntar(p, t, " "))} />}
+          {!ehMusica && ajudaQuery.isError ? <p className="mt-2 text-[12px] text-foreground/70">{ajudaQuery.error.message}</p> : null}
           {!produto ? (
             <div className="mt-2.5 flex flex-wrap gap-1.5">
               {SUGESTOES_DE_PRODUTO.map((s) => (
@@ -469,6 +579,7 @@ export const ScriptGenerator = ({ inicial, gerarAoAbrir = false, onGerou }: Prop
                 placeholder="Ex.: loiras com cabelo quebradiço"
                 className="mt-2.5 h-11 rounded-2xl bg-secondary/50 focus-visible:bg-card"
               />
+              <DicaDoCampo analise={dica("publico")} onEscolher={(t) => setPublico((p) => juntar(p, t, ", "))} />
             </div>
             <div>
               <Label htmlFor="beneficio" className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
@@ -483,6 +594,7 @@ export const ScriptGenerator = ({ inicial, gerarAoAbrir = false, onGerou }: Prop
                 rows={1}
                 className="mt-2.5 min-h-11 rounded-2xl bg-secondary/50 text-[14px] focus-visible:bg-card"
               />
+              <DicaDoCampo analise={dica("beneficio")} onEscolher={(t) => setBeneficio((p) => juntar(p, t, ", "))} />
             </div>
             <div>
               <Label htmlFor="preco" className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
@@ -523,16 +635,26 @@ export const ScriptGenerator = ({ inicial, gerarAoAbrir = false, onGerou }: Prop
                     ativo
                       ? "border-rose bg-rose-soft/70 shadow-soft"
                       : "border-border bg-card hover:-translate-y-0.5 hover:border-rose/40",
+                    formatoRecomendado === option.id && !ativo && "halo border-rose",
                   )}
                 >
                   <span className="text-lg leading-none" aria-hidden="true">
                     {option.emoji}
                   </span>
-                  <span className="text-[12.5px] font-semibold leading-tight text-foreground">{option.id}</span>
+                  <span className="text-[12.5px] font-semibold leading-tight text-foreground">
+                    {option.id}
+                    {formatoRecomendado === option.id ? " ✨" : ""}
+                  </span>
                 </button>
               );
             })}
           </div>
+
+          {formatoRecomendado && ajuda?.formato?.porque ? (
+            <p className="mt-2.5 text-[12.5px] leading-snug text-foreground/80">
+              <span className="font-semibold text-foreground">✨ {formatoRecomendado}:</span> {ajuda.formato.porque}
+            </p>
+          ) : null}
 
           {ehMusica ? (
             <p className="mt-3 text-[12.5px] leading-relaxed text-muted-foreground">
@@ -546,6 +668,26 @@ export const ScriptGenerator = ({ inicial, gerarAoAbrir = false, onGerou }: Prop
           </Button>
           <CartaoDeCredito tipo="roteiro" className="mt-3 sm:max-w-md" />
         </form>
+        <Confirmacao
+          aberta={confirmarVago}
+          titulo="Seu pedido está meio vago"
+          descricao="Com mais detalhe, o roteiro sai mais certeiro. Quer completar antes? Criar agora usa 1 crédito."
+          onFechar={() => setConfirmarVago(false)}
+        >
+          <Button type="button" variant="pop" onClick={() => setConfirmarVago(false)}>
+            Completar
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setConfirmarVago(false);
+              generate.mutate();
+            }}
+          >
+            Criar assim mesmo
+          </Button>
+        </Confirmacao>
       </section>
 
       {escrevendo && !result ? (
